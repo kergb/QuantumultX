@@ -1,224 +1,189 @@
-const html = $response.body;
+/**
+ * MissAV Web Enhancement
+ * Quantumult X
+ *
+ * 功能：
+ * 1. 清理常见广告元素
+ * 2. 尽量减少失焦导致的自动暂停
+ * 3. 增加画中画按钮
+ */
 
-if (!html) {
-  $done({});
-  return;
-}
+(function () {
+    "use strict";
 
-const parser = new DOMParser();
-const doc = parser.parseFromString(html, "text/html");
+    const url = $request.url || "";
+    let body = $response.body;
 
-
-// ==========================
-// 第一部分：响应阶段 DOMParser 删除广告
-// ==========================
-
-
-// 删除广告 script
-
-doc.querySelectorAll("script").forEach(el => {
-
-    let src = el.src || "";
-    let text = el.textContent || "";
-
-    if (
-        src.includes("tsyndicate.com") ||
-        text.includes("TSOutstreamVideo") ||
-        text.includes("htmlAds")
-    ) {
-        el.remove();
+    if (!body || !/<html[\s>]/i.test(body)) {
+        $done({});
+        return;
     }
 
-});
-
-
-// 删除已有广告节点
-
-const removeSelectors = [
-
-    "a[href^='https://theporndude.com']",
-    "a[href*='mycomic']",
-    "a[href*='myavlive']",
-    "[href*='bit.ly']",
-    "[href*='bit.ly'][target=_blank]",
-    "a[href*='/vip']",
-
-    "div[style*='z-index: 1001']",
-
-    "ul.space-y-2.mb-4.ml-4.list-disc.text-nord14",
-
-    "div.space-y-5.mb-5",
-
-    "div.under_player",
-
-    "div[style='width: 300px; height: 250px;']",
-
-
-    // 原规则
-    'div:has(a[href*="go.myavlive.com"])',
-
-    '.relative>div[x-init*="campaignId=under_player"]',
-
-    'div[x-show^="recommendItems"]~div[class]:has(a[rel^="sponsored"])'
-
-];
-
-
-removeSelectors.forEach(sel => {
-
-    try {
-
-        doc.querySelectorAll(sel)
-        .forEach(el => el.remove());
-
-    } catch(e){}
-
-});
-
-
-
-
-// ==========================
-// 第二部分：注入网页 JS
-// 处理动态广告
-// ==========================
-
-
-const injectedScript = `
-
+    const injected = `
 <script>
+(function () {
+    "use strict";
 
-(function(){
+    if (window.__QX_MISSAV_ENHANCED__) return;
+    window.__QX_MISSAV_ENHANCED__ = true;
 
-'use strict';
+    /* =========================
+       1. 广告清理
+    ========================= */
 
+    const adSelectors = [
+        '.adsbygoogle',
+        '[id^="ad_"]',
+        '[id*="advert"]',
+        '[class~="ad"]',
+        '[class*=" ad-"]',
+        '[class^="ad-"]',
+        'iframe[src*="doubleclick.net"]',
+        'iframe[src*="googlesyndication.com"]',
+        'iframe[src*="adservice"]'
+    ];
 
-// 动态广告选择器
+    function removeAds(root) {
+        try {
+            (root || document).querySelectorAll(
+                adSelectors.join(',')
+            ).forEach(function (el) {
+                el.remove();
+            });
+        } catch (e) {}
+    }
 
-const adSelectors = [
+    function installAdCleaner() {
+        removeAds();
 
-"a[href^='https://theporndude.com']",
+        const observer = new MutationObserver(function () {
+            removeAds();
+        });
 
-"a[href*='mycomic']",
+        observer.observe(document.documentElement, {
+            childList: true,
+            subtree: true
+        });
+    }
 
-"a[href*='myavlive']",
+    /* =========================
+       2. 失焦播放保护
+    ========================= */
 
-"[href*='bit.ly']",
+    let wasPlaying = false;
+    let hiddenPause = false;
+    let manualPauseTime = 0;
 
-"[href*='bit.ly'][target=_blank]",
+    function getVideo() {
+        return document.querySelector('video');
+    }
 
-"a[href*='/vip']",
+    function installFocusProtection() {
+        document.addEventListener('visibilitychange', function () {
+            const video = getVideo();
+            if (!video) return;
 
+            if (document.hidden) {
+                wasPlaying = !video.paused;
+                hiddenPause = false;
+            } else if (wasPlaying && hiddenPause) {
+                if (Date.now() - manualPauseTime > 1500) {
+                    video.play().catch(function () {});
+                }
+                hiddenPause = false;
+            }
+        });
 
-"div[style*='z-index: 1001']",
+        document.addEventListener('pause', function (event) {
+            const video = event.target;
 
+            if (!(video instanceof HTMLVideoElement)) return;
 
-"ul.space-y-2.mb-4.ml-4.list-disc.text-nord14",
+            if (document.hidden && wasPlaying) {
+                hiddenPause = true;
+            } else {
+                manualPauseTime = Date.now();
+                wasPlaying = false;
+            }
+        }, true);
+    }
 
+    /* =========================
+       3. 画中画
+    ========================= */
 
-"div.space-y-5.mb-5",
+    function enterPiP(video) {
+        if (!video) return;
 
+        try {
+            if (document.pictureInPictureEnabled &&
+                video.requestPictureInPicture) {
 
-"div.under_player",
+                video.requestPictureInPicture().catch(function () {});
+                return;
+            }
 
+            if (video.webkitSetPresentationMode) {
+                video.webkitSetPresentationMode('picture-in-picture');
+            }
+        } catch (e) {}
+    }
 
-"div[style='width: 300px; height: 250px;']",
+    function createPiPButton() {
+        if (document.getElementById('qx-missav-pip')) return;
 
+        const button = document.createElement('button');
 
-"div:has(a[href*='go.myavlive.com'])",
+        button.id = 'qx-missav-pip';
+        button.textContent = '画中画';
 
+        Object.assign(button.style, {
+            position: 'fixed',
+            right: '15px',
+            bottom: '100px',
+            zIndex: '2147483647',
+            padding: '10px 15px',
+            background: '#222',
+            color: '#fff',
+            border: '1px solid #777',
+            borderRadius: '8px',
+            fontSize: '14px'
+        });
 
-".relative:has(.under_player)"
+        button.addEventListener('click', function () {
+            enterPiP(getVideo());
+        });
 
-];
+        document.body.appendChild(button);
+    }
 
+    function initialize() {
+        installAdCleaner();
+        installFocusProtection();
+        createPiPButton();
+    }
 
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', initialize);
+    } else {
+        initialize();
+    }
 
-function cleanAds(){
-
-    adSelectors.forEach(selector=>{
-
-        try{
-
-            document
-            .querySelectorAll(selector)
-            .forEach(el=>el.remove());
-
-        }catch(e){}
-
+    window.addEventListener('load', function () {
+        createPiPButton();
+        removeAds();
     });
 
-}
-
-
-
-// 页面加载后清一次
-
-cleanAds();
-
-
-// 监听动态插入广告
-
-new MutationObserver(()=>{
-
-    cleanAds();
-
-}).observe(
-    document.documentElement,
-    {
-        childList:true,
-        subtree:true
-    }
-);
-
-
-
-// ==========================
-// 禁止弹窗
-// ==========================
-
-try{
-
-Object.defineProperty(
-window,
-"open",
-{
-value:function(){},
-writable:false,
-configurable:true
-}
-);
-
-
-}catch(e){
-
-window.open=function(){};
-
-}
-
-
-
 })();
-
 </script>
-
 `;
 
+    if (/<\/body>/i.test(body)) {
+        body = body.replace(/<\/body>/i, injected + '</body>');
+    } else {
+        body += injected;
+    }
 
-// 注入 head
+    $done({ body: body });
 
-body = doc.documentElement.outerHTML;
-
-body = body.replace(
-/<head>/i,
-"<head>"+injectedScript
-);
-
-
-// 输出
-
-$done({
-
-body:"<!DOCTYPE html>"+body
-
-});
+})();
