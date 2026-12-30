@@ -27,6 +27,8 @@ doc.querySelectorAll("script").forEach(el => {
 
 });
 
+// 删除已有广告节点
+
 const removeSelectors = [
 
     "a[href^='https://theporndude.com']",
@@ -57,10 +59,8 @@ const removeSelectors = [
 removeSelectors.forEach(sel => {
 
     try {
-
         doc.querySelectorAll(sel)
             .forEach(el => el.remove());
-
     } catch(e) {}
 
 });
@@ -184,12 +184,12 @@ function tryPiP(video){
         video.ended ||
         video.disablePictureInPicture
     ){
-
         return;
-
     }
 
     try{
+
+        // iOS WebKit 画中画
 
         if(
             typeof video.webkitSetPresentationMode === "function" &&
@@ -200,6 +200,8 @@ function tryPiP(video){
             return;
 
         }
+
+        // 标准画中画 API
 
         if(
             document.pictureInPictureEnabled &&
@@ -217,7 +219,7 @@ function tryPiP(video){
 
 
 // ==========================
-// 后台触发
+// 仅在页面真正进入后台时触发
 // ==========================
 
 function enterBackground(){
@@ -239,9 +241,6 @@ function enterBackground(){
 
 }
 
-
-// 切换 App 或进入后台
-
 document.addEventListener("visibilitychange",function(){
 
     if(document.visibilityState === "hidden"){
@@ -253,29 +252,6 @@ document.addEventListener("visibilitychange",function(){
         pipAttempted = false;
 
     }
-
-});
-
-
-// 页面失去焦点
-
-window.addEventListener("blur",enterBackground);
-
-
-// 页面即将隐藏
-
-window.addEventListener("pagehide",function(){
-
-    enterBackground();
-
-});
-
-
-// 页面冻结
-
-document.addEventListener("freeze",function(){
-
-    enterBackground();
 
 });
 
@@ -319,7 +295,5 @@ body = body.replace(
 // ==========================
 
 $done({
-
     body: "<!DOCTYPE html>" + body
-
 });
