@@ -1,4 +1,4 @@
-// Built at: 2026/12/9 18:59:57  (adapted for Quantumult X)
+// Built at: 2026/12/9 18:59:57  (adapted for Quantumult X + stronger background play)
 
 var x = r => async (e, t) => {
   let s = o => async () => {
@@ -74,7 +74,7 @@ var m = class extends Error {
 var l = class {
   static createInstance() {
     if (typeof $loon !== "undefined") return new b;
-    if (typeof $task !== "undefined") return new QX;   // ← Quantumult X 支持
+    if (typeof $task !== "undefined") return new QX;   // Quantumult X
     return new y;
   }
   request;
@@ -260,7 +260,6 @@ var QX = class extends l {
     });
   }
   createResponse(e) {
-    // QX 使用 statusCode，统一映射到 status
     let resp = Object.create(e || {}, {
       bodyBytes: {
         get() {
@@ -279,7 +278,6 @@ var QX = class extends l {
         }
       }
     });
-    // 兼容原有 status 字段
     if (e && e.statusCode !== undefined && e.status === undefined) {
       resp.status = e.statusCode;
     }
@@ -338,7 +336,6 @@ var QX = class extends l {
       $done({});
       return;
     }
-    // 响应体修改场景
     if (e.body !== undefined || e.status !== undefined || e.statusCode !== undefined) {
       $done({
         body: e.body,
@@ -418,13 +415,84 @@ function M(r) {
   return r.map(e => e.parentElement?.removeChild(e));
 }
 
-// ========== 本脚本的广告过滤规则 ==========
+// ========== 广告过滤 + 强化失焦播放保护 ==========
 var $ = (r, e) => {
   let t = r.state;
-  t.injectScript =
-    `"use strict";(()=>{document.addEventListener("ready",()=>{if(window.open=()=>{},window.player?.pause){let e=window.player.pause;window.player.pause=()=>{document.hasFocus()&&e()}}});})();\n`;
+
+  // 更强硬的失焦播放保护
+  t.injectScript = `"use strict";(()=>{
+  // 禁用弹窗
+  window.open = () => null;
+
+  const forcePlay = () => {
+    try {
+      // 覆盖自定义 player
+      if (window.player && typeof window.player.pause === "function") {
+        const original = window.player.pause;
+        window.player.pause = function (...args) {
+          if (document.hasFocus() && document.visibilityState === "visible") {
+            return original.apply(this, args);
+          }
+          // 失焦时直接忽略 pause
+        };
+      }
+
+      // 覆盖原生 video 元素（更稳）
+      if (window.HTMLVideoElement) {
+        const proto = HTMLVideoElement.prototype;
+        if (!proto.__forceBgPlay) {
+          const originalPause = proto.pause;
+          proto.pause = function (...args) {
+            if (document.hasFocus() && document.visibilityState === "visible") {
+              return originalPause.apply(this, args);
+            }
+          };
+          proto.__forceBgPlay = true;
+        }
+      }
+    } catch (e) {}
+  };
+
+  // 立即执行一次
+  forcePlay();
+
+  // 定时反复覆盖（防止站点重新创建 player）
+  const timer = setInterval(forcePlay, 800);
+
+  // 页面真正可见时再强制播一次
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") {
+      forcePlay();
+      // 尝试把当前视频拉回来
+      document.querySelectorAll("video").forEach(v => {
+        if (v.paused) {
+          v.play().catch(() => {});
+        }
+      });
+      if (window.player && typeof window.player.play === "function") {
+        try { window.player.play(); } catch (e) {}
+      }
+    }
+  });
+
+  // 失焦时也尽量保持播放
+  window.addEventListener("blur", () => {
+    setTimeout(() => {
+      document.querySelectorAll("video").forEach(v => {
+        if (v.paused) v.play().catch(() => {});
+      });
+    }, 100);
+  });
+
+  // 页面卸载时清理
+  window.addEventListener("beforeunload", () => clearInterval(timer));
+})();`;
+
+  // 广告样式过滤（保持原样）
   t.injectStyle =
     `.lg\\:block,.lg\\:hidden,a[href*="//bit.ly/"],div[x-init*="#genki-counter'"]{display:none!important}div:has(a[href*="go.myavlive.com"]){display:none!important}[x-show$="video_details'"]>div>ul{display:none!important}div[style*="width: 300px; height: 250px;"]{display:none!important}.relative>div[x-init*="campaignId=under_player"]{display:none!important}div[x-show^=recommendItems]~div[class]:has(>div>div.mx-auto>div.flex>a[rel^=sponsored]){display:none!important}div>a[href^="https://missav"][href$="/vip"]{display:none!important}div>a[href*="myavlive.com"]{display:none!important}div.space-y-6.mb-6{display:none!important}.order-first>div.bg-primary.py-3{display:none!important}#b-a-b{display:none!important}\n`;
+
+  // 广告脚本过滤（保持原样）
   t.nodeFilters = [
     {
       selector: "script",
