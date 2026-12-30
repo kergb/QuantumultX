@@ -92,9 +92,7 @@ const script = `
 
     cleanAds();
 
-    const adObserver = new MutationObserver(() => {
-        cleanAds();
-    });
+    const adObserver = new MutationObserver(cleanAds);
 
     adObserver.observe(document.documentElement, {
         childList: true,
@@ -120,24 +118,21 @@ const script = `
     }
 
     // =================================
-    // 视频相关设置
+    // 视频初始化
     // =================================
 
-    function getPlayingVideo() {
-        const videos = document.querySelectorAll("video");
+    function initializeVideos() {
+        document.querySelectorAll("video").forEach(video => {
+            video.setAttribute("playsinline", "");
+            video.setAttribute("webkit-playsinline", "");
 
-        for (const video of videos) {
-            if (
-                !video.paused &&
-                !video.ended &&
-                video.readyState >= 2
-            ) {
-                return video;
-            }
-        }
-
-        return document.querySelector("video");
+            enablePiPRecovery(video);
+        });
     }
+
+    // =================================
+    // 画中画状态检测
+    // =================================
 
     function isPiP(video) {
         return (
@@ -147,7 +142,7 @@ const script = `
     }
 
     // =================================
-    // 画中画异常暂停恢复
+    // 画中画异常暂停自动恢复
     // =================================
 
     function enablePiPRecovery(video) {
@@ -155,15 +150,14 @@ const script = `
 
         video.dataset.qxRecovery = "true";
 
-        let wasPlaying = false;
-        let inPiP = false;
+        let wasPlaying = !video.paused;
+        let inPiP = isPiP(video);
         let recovering = false;
 
         video.addEventListener(
             "webkitpresentationmodechanged",
             function() {
-                inPiP =
-                    video.webkitPresentationMode === "picture-in-picture";
+                inPiP = isPiP(video);
 
                 if (!inPiP) {
                     wasPlaying = false;
@@ -202,7 +196,7 @@ const script = `
 
             setTimeout(function() {
                 if (
-                    inPiP &&
+                    isPiP(video) &&
                     video.paused &&
                     !video.ended &&
                     !video.error
@@ -222,131 +216,11 @@ const script = `
     }
 
     // =================================
-    // 画中画状态实时检测
-    // 不再使用 200ms 定时轮询
-    // =================================
-
-    let pipButton = null;
-
-    function updatePiPState(video) {
-        if (!pipButton) return;
-
-        if (isPiP(video)) {
-            pipButton.textContent = "画中画已开启";
-        } else {
-            pipButton.textContent = "开启画中画";
-        }
-    }
-
-    function enterPiP() {
-        const video = getPlayingVideo();
-
-        if (!video) {
-            if (pipButton) {
-                pipButton.textContent = "未找到视频";
-            }
-            return;
-        }
-
-        enablePiPRecovery(video);
-
-        // 防止重复绑定事件
-        if (!video.dataset.qxPiPEvents) {
-            video.dataset.qxPiPEvents = "true";
-
-            video.addEventListener(
-                "webkitpresentationmodechanged",
-                function() {
-                    updatePiPState(video);
-                }
-            );
-
-            video.addEventListener(
-                "enterpictureinpicture",
-                function() {
-                    updatePiPState(video);
-                }
-            );
-
-            video.addEventListener(
-                "leavepictureinpicture",
-                function() {
-                    updatePiPState(video);
-                }
-            );
-        }
-
-        try {
-            if (
-                typeof video.webkitSetPresentationMode === "function"
-            ) {
-                video.webkitSetPresentationMode("picture-in-picture");
-            } else if (
-                typeof video.requestPictureInPicture === "function"
-            ) {
-                video.requestPictureInPicture().catch(function() {
-                    updatePiPState(video);
-                });
-            }
-
-            // 立即检查一次，后续由原生事件更新
-            updatePiPState(video);
-
-        } catch (e) {
-            if (pipButton) {
-                pipButton.textContent = "开启画中画";
-            }
-        }
-    }
-
-    // =================================
-    // 创建画中画按钮
-    // =================================
-
-    function createPiPButton() {
-        if (pipButton && document.contains(pipButton)) {
-            return;
-        }
-
-        pipButton = document.createElement("button");
-
-        pipButton.textContent = "开启画中画";
-
-        pipButton.style.cssText = [
-            "position:fixed",
-            "right:15px",
-            "bottom:110px",
-            "z-index:2147483647",
-            "padding:12px 16px",
-            "background:rgba(0,0,0,0.8)",
-            "color:#fff",
-            "border:none",
-            "border-radius:25px",
-            "font-size:14px",
-            "font-weight:bold",
-            "box-shadow:0 2px 8px rgba(0,0,0,0.3)"
-        ].join(";");
-
-        pipButton.addEventListener("click", function() {
-            enterPiP();
-        });
-
-        document.body.appendChild(pipButton);
-    }
-
-    // =================================
-    // 视频初始化
+    // 页面初始化
     // =================================
 
     function initialize() {
-        document.querySelectorAll("video").forEach(video => {
-            video.setAttribute("playsinline", "");
-            video.setAttribute("webkit-playsinline", "");
-
-            enablePiPRecovery(video);
-        });
-
-        createPiPButton();
+        initializeVideos();
     }
 
     if (document.readyState === "loading") {
@@ -360,7 +234,7 @@ const script = `
     }
 
     // 监听页面动态变化
-    const pageObserver = new MutationObserver(() => {
+    const pageObserver = new MutationObserver(function() {
         initialize();
     });
 
