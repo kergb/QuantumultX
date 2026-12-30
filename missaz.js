@@ -49,7 +49,7 @@ removeSelectors.forEach(selector => {
 });
 
 // ==========================
-// 第二部分：阻止广告弹窗
+// 第二部分：注入功能脚本
 // ==========================
 
 const script = doc.createElement("script");
@@ -57,8 +57,30 @@ const script = doc.createElement("script");
 script.textContent = `
 (function() {
 
+    let lastPlayingVideo = null;
+
     // ==========================
-    // 画中画状态判断
+    // 获取正在播放的视频
+    // ==========================
+
+    function getPlayingVideo() {
+        const videos = Array.from(document.querySelectorAll("video"));
+
+        return (
+            videos.find(video =>
+                !video.paused &&
+                !video.ended &&
+                video.readyState >= 2
+            ) ||
+            lastPlayingVideo ||
+            videos.find(video => video.readyState >= 2) ||
+            videos[0] ||
+            null
+        );
+    }
+
+    // ==========================
+    // 判断画中画状态
     // ==========================
 
     function isPiP(video) {
@@ -71,29 +93,10 @@ script.textContent = `
     }
 
     // ==========================
-    // 获取当前播放视频
+    // 监听视频播放
     // ==========================
 
-    function getPlayingVideo() {
-        const videos = Array.from(document.querySelectorAll("video"));
-
-        return (
-            videos.find(video =>
-                !video.paused &&
-                !video.ended &&
-                video.readyState >= 2
-            ) ||
-            videos.find(video => video.readyState >= 2) ||
-            videos[0] ||
-            null
-        );
-    }
-
-    // ==========================
-    // 自动画中画
-    // ==========================
-
-    function enableAutoPiP(video) {
+    function initializeVideo(video) {
         if (!video) return;
 
         video.setAttribute("playsinline", "");
@@ -102,12 +105,63 @@ script.textContent = `
         video.removeAttribute("disablepictureinpicture");
         video.disablePictureInPicture = false;
 
-        video.setAttribute("autopictureinpicture", "");
-        video.autoPictureInPicture = true;
+        enablePiPRecovery(video);
+    }
+
+    document.addEventListener("playing", function(event) {
+        const video = event.target;
+
+        if (!(video instanceof HTMLVideoElement)) return;
+
+        lastPlayingVideo = video;
+        initializeVideo(video);
+    }, true);
+
+    // ==========================
+    // 主动开启画中画
+    // ==========================
+
+    function enterPiP(video) {
+        if (!video || isPiP(video)) return;
+
+        try {
+            if (
+                typeof video.webkitSetPresentationMode === "function" &&
+                video.webkitSupportsPresentationMode("picture-in-picture")
+            ) {
+                video.webkitSetPresentationMode("picture-in-picture");
+                return;
+            }
+
+            if (
+                typeof video.requestPictureInPicture === "function" &&
+                document.pictureInPictureEnabled
+            ) {
+                video.requestPictureInPicture().catch(function() {});
+            }
+        } catch (e) {}
     }
 
     // ==========================
-    // 画中画暂停自动恢复
+    // 切换 Safari 标签页时开启 PiP
+    // ==========================
+
+    document.addEventListener("visibilitychange", function() {
+
+        if (document.visibilityState !== "hidden") return;
+
+        const video = getPlayingVideo();
+
+        if (!video || video.paused || video.ended) return;
+
+        lastPlayingVideo = video;
+
+        enterPiP(video);
+
+    });
+
+    // ==========================
+    // PiP 异常暂停恢复
     // ==========================
 
     function enablePiPRecovery(video) {
@@ -144,6 +198,7 @@ script.textContent = `
         });
 
         video.addEventListener("pause", function() {
+
             inPiP = isPiP(video) || inPiP;
 
             if (
@@ -157,6 +212,7 @@ script.textContent = `
             recovering = true;
 
             setTimeout(function() {
+
                 if (
                     inPiP &&
                     video.paused &&
@@ -171,54 +227,29 @@ script.textContent = `
                 } else {
                     recovering = false;
                 }
+
             }, 300);
         });
     }
 
     // ==========================
-    // 初始化视频
+    // 页面初始化
     // ==========================
 
     function initialize() {
-        const videos = document.querySelectorAll("video");
+        document.querySelectorAll("video").forEach(video => {
+            initializeVideo(video);
 
-        videos.forEach(video => {
-            enablePiPRecovery(video);
+            if (!video.paused && !video.ended) {
+                lastPlayingVideo = video;
+            }
         });
-
-        const video = getPlayingVideo();
-
-        if (video) {
-            enableAutoPiP(video);
-        }
     }
-
-    // ==========================
-    // 视频播放时更新自动 PiP 目标
-    // ==========================
-
-    document.addEventListener("play", function(event) {
-        if (event.target instanceof HTMLVideoElement) {
-            enableAutoPiP(event.target);
-            enablePiPRecovery(event.target);
-        }
-    }, true);
-
-    document.addEventListener("playing", function(event) {
-        if (event.target instanceof HTMLVideoElement) {
-            enableAutoPiP(event.target);
-            enablePiPRecovery(event.target);
-        }
-    }, true);
-
-    // ==========================
-    // 页面初始化
-    // ==========================
 
     initialize();
 
     // ==========================
-    // 监听动态加载的视频
+    // 监听动态视频
     // ==========================
 
     const videoObserver = new MutationObserver(function() {
@@ -231,7 +262,7 @@ script.textContent = `
     });
 
     // ==========================
-    // 动态清理广告
+    // 动态广告清理
     // ==========================
 
     const adSelectors = [
