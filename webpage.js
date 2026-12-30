@@ -1,50 +1,103 @@
-// ================================
-// 失焦播放保护
-// ================================
+// =====================================
+// MissAV 温和广告拦截
+// =====================================
 
-let wasPlayingBeforeHidden = false;
-let resumeTimer = null;
+(function () {
 
-document.addEventListener('visibilitychange', function () {
-    const video = getVideo();
+    // 1. 拦截明确的广告域名
+    const blockedDomains = [
+        'tsyndicate.com',
+        'theporndude.com',
+        'myavlive',
+        'mycomic'
+    ];
 
-    if (!video) return;
+    function isAdURL(url) {
+        if (!url) return false;
 
-    if (document.visibilityState === 'hidden') {
+        try {
+            const hostname = new URL(url, location.href).hostname;
 
-        // 记录切换后台前是否正在播放
-        wasPlayingBeforeHidden = !video.paused && !video.ended;
+            return blockedDomains.some(function (domain) {
+                return hostname === domain ||
+                       hostname.endsWith('.' + domain);
+            }) || /bit\.ly/i.test(url);
 
-        if (wasPlayingBeforeHidden) {
-            enterPiP();
+        } catch (e) {
+            return false;
+        }
+    }
+
+    // 2. 拦截广告新窗口
+    const originalOpen = window.open;
+
+    window.open = function (url, target, features) {
+
+        if (isAdURL(url)) {
+            return null;
         }
 
-    } else {
+        return originalOpen.call(this, url, target, features);
 
-        // 页面重新显示时清理状态
-        clearTimeout(resumeTimer);
-        resumeTimer = null;
+    };
+
+    // 3. 拦截播放器区域内的可疑广告链接
+    document.addEventListener('click', function (event) {
+
+        const link = event.target.closest('a[href]');
+
+        if (!link) return;
+
+        if (!isAdURL(link.href)) return;
+
+        event.preventDefault();
+        event.stopPropagation();
+
+    }, true);
+
+    // 4. 删除广告链接及其明确的广告容器
+    function cleanAds() {
+
+        document.querySelectorAll('a[href]').forEach(function (link) {
+
+            if (!isAdURL(link.href)) return;
+
+            const container = link.closest(
+                '.under_player, .space-y-5, [class*="advert"]'
+            );
+
+            if (container) {
+                container.remove();
+            } else {
+                link.remove();
+            }
+
+        });
+
+        document.querySelectorAll(
+            "script[src*='tsyndicate.com']"
+        ).forEach(function (script) {
+            script.remove();
+        });
 
     }
-});
 
-// 只在页面隐藏且原本正在播放时尝试恢复
-document.addEventListener('pause', function () {}, true);
+    cleanAds();
 
-document.querySelectorAll('video').forEach(function (video) {
-    video.addEventListener('pause', function () {
+    let timer = null;
 
-        if (
-            document.visibilityState === 'hidden' &&
-            wasPlayingBeforeHidden &&
-            !video.ended
-        ) {
-            clearTimeout(resumeTimer);
+    new MutationObserver(function () {
 
-            resumeTimer = setTimeout(function () {
-                video.play().catch(function () {});
-            }, 300);
-        }
+        if (timer) return;
 
+        timer = setTimeout(function () {
+            timer = null;
+            cleanAds();
+        }, 500);
+
+    }).observe(document.documentElement, {
+        childList: true,
+        subtree: true
     });
-});
+
+})();
