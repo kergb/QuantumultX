@@ -1,103 +1,224 @@
-// =====================================
-// MissAV 温和广告拦截
-// =====================================
+const html = $response.body;
 
-(function () {
+if (!html) {
+  $done({});
+  return;
+}
 
-    // 1. 拦截明确的广告域名
-    const blockedDomains = [
-        'tsyndicate.com',
-        'theporndude.com',
-        'myavlive',
-        'mycomic'
-    ];
+const parser = new DOMParser();
+const doc = parser.parseFromString(html, "text/html");
 
-    function isAdURL(url) {
-        if (!url) return false;
 
-        try {
-            const hostname = new URL(url, location.href).hostname;
+// ==========================
+// 第一部分：响应阶段 DOMParser 删除广告
+// ==========================
 
-            return blockedDomains.some(function (domain) {
-                return hostname === domain ||
-                       hostname.endsWith('.' + domain);
-            }) || /bit\.ly/i.test(url);
 
-        } catch (e) {
-            return false;
-        }
+// 删除广告 script
+
+doc.querySelectorAll("script").forEach(el => {
+
+    let src = el.src || "";
+    let text = el.textContent || "";
+
+    if (
+        src.includes("tsyndicate.com") ||
+        text.includes("TSOutstreamVideo") ||
+        text.includes("htmlAds")
+    ) {
+        el.remove();
     }
 
-    // 2. 拦截广告新窗口
-    const originalOpen = window.open;
+});
 
-    window.open = function (url, target, features) {
 
-        if (isAdURL(url)) {
-            return null;
-        }
+// 删除已有广告节点
 
-        return originalOpen.call(this, url, target, features);
+const removeSelectors = [
 
-    };
+    "a[href^='https://theporndude.com']",
+    "a[href*='mycomic']",
+    "a[href*='myavlive']",
+    "[href*='bit.ly']",
+    "[href*='bit.ly'][target=_blank]",
+    "a[href*='/vip']",
 
-    // 3. 拦截播放器区域内的可疑广告链接
-    document.addEventListener('click', function (event) {
+    "div[style*='z-index: 1001']",
 
-        const link = event.target.closest('a[href]');
+    "ul.space-y-2.mb-4.ml-4.list-disc.text-nord14",
 
-        if (!link) return;
+    "div.space-y-5.mb-5",
 
-        if (!isAdURL(link.href)) return;
+    "div.under_player",
 
-        event.preventDefault();
-        event.stopPropagation();
+    "div[style='width: 300px; height: 250px;']",
 
-    }, true);
 
-    // 4. 删除广告链接及其明确的广告容器
-    function cleanAds() {
+    // 原规则
+    'div:has(a[href*="go.myavlive.com"])',
 
-        document.querySelectorAll('a[href]').forEach(function (link) {
+    '.relative>div[x-init*="campaignId=under_player"]',
 
-            if (!isAdURL(link.href)) return;
+    'div[x-show^="recommendItems"]~div[class]:has(a[rel^="sponsored"])'
 
-            const container = link.closest(
-                '.under_player, .space-y-5, [class*="advert"]'
-            );
+];
 
-            if (container) {
-                container.remove();
-            } else {
-                link.remove();
-            }
 
-        });
+removeSelectors.forEach(sel => {
 
-        document.querySelectorAll(
-            "script[src*='tsyndicate.com']"
-        ).forEach(function (script) {
-            script.remove();
-        });
+    try {
 
-    }
+        doc.querySelectorAll(sel)
+        .forEach(el => el.remove());
+
+    } catch(e){}
+
+});
+
+
+
+
+// ==========================
+// 第二部分：注入网页 JS
+// 处理动态广告
+// ==========================
+
+
+const injectedScript = `
+
+<script>
+
+(function(){
+
+'use strict';
+
+
+// 动态广告选择器
+
+const adSelectors = [
+
+"a[href^='https://theporndude.com']",
+
+"a[href*='mycomic']",
+
+"a[href*='myavlive']",
+
+"[href*='bit.ly']",
+
+"[href*='bit.ly'][target=_blank]",
+
+"a[href*='/vip']",
+
+
+"div[style*='z-index: 1001']",
+
+
+"ul.space-y-2.mb-4.ml-4.list-disc.text-nord14",
+
+
+"div.space-y-5.mb-5",
+
+
+"div.under_player",
+
+
+"div[style='width: 300px; height: 250px;']",
+
+
+"div:has(a[href*='go.myavlive.com'])",
+
+
+".relative:has(.under_player)"
+
+];
+
+
+
+function cleanAds(){
+
+    adSelectors.forEach(selector=>{
+
+        try{
+
+            document
+            .querySelectorAll(selector)
+            .forEach(el=>el.remove());
+
+        }catch(e){}
+
+    });
+
+}
+
+
+
+// 页面加载后清一次
+
+cleanAds();
+
+
+// 监听动态插入广告
+
+new MutationObserver(()=>{
 
     cleanAds();
 
-    let timer = null;
+}).observe(
+    document.documentElement,
+    {
+        childList:true,
+        subtree:true
+    }
+);
 
-    new MutationObserver(function () {
 
-        if (timer) return;
 
-        timer = setTimeout(function () {
-            timer = null;
-            cleanAds();
-        }, 500);
+// ==========================
+// 禁止弹窗
+// ==========================
 
-    }).observe(document.documentElement, {
-        childList: true,
-        subtree: true
-    });
+try{
+
+Object.defineProperty(
+window,
+"open",
+{
+value:function(){},
+writable:false,
+configurable:true
+}
+);
+
+
+}catch(e){
+
+window.open=function(){};
+
+}
+
+
 
 })();
+
+</script>
+
+`;
+
+
+// 注入 head
+
+body = doc.documentElement.outerHTML;
+
+body = body.replace(
+/<head>/i,
+"<head>"+injectedScript
+);
+
+
+// 输出
+
+$done({
+
+body:"<!DOCTYPE html>"+body
+
+});
