@@ -5,28 +5,26 @@ if (!html) {
     return;
 }
 
-// =====================================
-// 第一部分：去除广告（响应阶段）
-// =====================================
-
 const parser = new DOMParser();
 const doc = parser.parseFromString(html, "text/html");
 
-// 删除广告脚本
-doc.querySelectorAll("script").forEach(script => {
-    const src = script.src || "";
-    const content = script.textContent || "";
+// =====================================
+// 第一部分：响应阶段删除广告
+// =====================================
+
+doc.querySelectorAll("script").forEach(el => {
+    let src = el.src || "";
+    let text = el.textContent || "";
 
     if (
         src.includes("tsyndicate.com") ||
-        content.includes("TSOutstreamVideo") ||
-        content.includes("htmlAds")
+        text.includes("TSOutstreamVideo") ||
+        text.includes("htmlAds")
     ) {
-        script.remove();
+        el.remove();
     }
 });
 
-// 删除广告元素
 const removeSelectors = [
     "a[href^='https://theporndude.com']",
     "a[href*='mycomic']",
@@ -46,9 +44,7 @@ const removeSelectors = [
 
 removeSelectors.forEach(selector => {
     try {
-        doc.querySelectorAll(selector).forEach(element => {
-            element.remove();
-        });
+        doc.querySelectorAll(selector).forEach(el => el.remove());
     } catch (e) {}
 });
 
@@ -83,8 +79,8 @@ const script = `
     function cleanAds() {
         adSelectors.forEach(selector => {
             try {
-                document.querySelectorAll(selector).forEach(element => {
-                    element.remove();
+                document.querySelectorAll(selector).forEach(el => {
+                    el.remove();
                 });
             } catch (e) {}
         });
@@ -118,20 +114,9 @@ const script = `
     }
 
     // =================================
-    // 视频初始化
-    // =================================
-
-    function initializeVideos() {
-        document.querySelectorAll("video").forEach(video => {
-            video.setAttribute("playsinline", "");
-            video.setAttribute("webkit-playsinline", "");
-
-            enablePiPRecovery(video);
-        });
-    }
-
-    // =================================
-    // 画中画状态检测
+    // Safari 原生画中画支持
+    // 不创建悬浮按钮
+    // 不主动调用画中画接口
     // =================================
 
     function isPiP(video) {
@@ -154,6 +139,7 @@ const script = `
         let inPiP = isPiP(video);
         let recovering = false;
 
+        // Safari 原生画中画状态变化
         video.addEventListener(
             "webkitpresentationmodechanged",
             function() {
@@ -166,21 +152,29 @@ const script = `
             }
         );
 
-        video.addEventListener("enterpictureinpicture", function() {
-            inPiP = true;
-        });
+        video.addEventListener(
+            "enterpictureinpicture",
+            function() {
+                inPiP = true;
+            }
+        );
 
-        video.addEventListener("leavepictureinpicture", function() {
-            inPiP = false;
-            wasPlaying = false;
-            recovering = false;
-        });
+        video.addEventListener(
+            "leavepictureinpicture",
+            function() {
+                inPiP = false;
+                wasPlaying = false;
+                recovering = false;
+            }
+        );
 
+        // 记录正常播放状态
         video.addEventListener("playing", function() {
             wasPlaying = true;
             recovering = false;
         });
 
+        // 只处理画中画期间的异常暂停
         video.addEventListener("pause", function() {
             if (
                 !inPiP ||
@@ -216,11 +210,16 @@ const script = `
     }
 
     // =================================
-    // 页面初始化
+    // 视频初始化
     // =================================
 
     function initialize() {
-        initializeVideos();
+        document.querySelectorAll("video").forEach(video => {
+            video.setAttribute("playsinline", "");
+            video.setAttribute("webkit-playsinline", "");
+
+            enablePiPRecovery(video);
+        });
     }
 
     if (document.readyState === "loading") {
@@ -233,7 +232,7 @@ const script = `
         initialize();
     }
 
-    // 监听页面动态变化
+    // 监听动态创建的视频
     const pageObserver = new MutationObserver(function() {
         initialize();
     });
