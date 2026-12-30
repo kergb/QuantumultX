@@ -9,8 +9,8 @@ const doc = parser.parseFromString(html, "text/html");
 // 第一部分：响应阶段删除广告
 // ==========================
 doc.querySelectorAll("script").forEach(el => {
-    let src = el.src || "";
-    let text = el.textContent || "";
+    const src = el.src || "";
+    const text = el.textContent || "";
     if (
         src.includes("tsyndicate.com") ||
         text.includes("TSOutstreamVideo") ||
@@ -41,7 +41,7 @@ removeSelectors.forEach(sel => {
     } catch(e) {}
 });
 // ==========================
-// 第二部分：注入网页 JS
+// 第二部分：网页注入
 // ==========================
 const injectedScript = `
 <script>
@@ -74,12 +74,13 @@ function cleanAds(){
     });
 }
 cleanAds();
-new MutationObserver(() => {
-    cleanAds();
-}).observe(document.documentElement, {
-    childList: true,
-    subtree: true
-});
+new MutationObserver(cleanAds).observe(
+    document.documentElement,
+    {
+        childList: true,
+        subtree: true
+    }
+);
 // ==========================
 // 禁止弹窗
 // ==========================
@@ -97,7 +98,7 @@ try {
     };
 }
 // ==========================
-// 视频内联播放设置
+// 视频内联播放
 // ==========================
 function scanVideos(){
     document.querySelectorAll("video").forEach(video => {
@@ -106,11 +107,9 @@ function scanVideos(){
         video.playsInline = true;
     });
 }
-scanVideos();
 // ==========================
-// Safari 画中画核心
+// 获取正在播放的视频
 // ==========================
-let pipAttempting = false;
 function getPlayingVideo(){
     const videos = Array.from(
         document.querySelectorAll("video")
@@ -121,95 +120,175 @@ function getPlayingVideo(){
         video.readyState >= 2
     );
 }
-function tryPiP(video){
-    if (!video || pipAttempting) return;
-    if (video.paused || video.ended) return;
-    if (video.disablePictureInPicture) return;
-    pipAttempting = true;
+// ==========================
+// 画中画状态
+// ==========================
+function isPiP(video){
+    return (
+        video.webkitPresentationMode === "picture-in-picture" ||
+        document.pictureInPictureElement === video
+    );
+}
+// ==========================
+// 原生画中画
+// ==========================
+async function enterPiP(video, button){
+    if (!video) {
+        button.textContent = "未找到视频";
+        setTimeout(() => {
+            button.textContent = "开启画中画";
+        }, 1800);
+        return;
+    }
+    if (video.paused || video.ended) {
+        button.textContent = "请先播放视频";
+        setTimeout(() => {
+            button.textContent = "开启画中画";
+        }, 1800);
+        return;
+    }
+    if (isPiP(video)) {
+        button.textContent = "已开启画中画";
+        return;
+    }
+    button.textContent = "正在开启...";
     try {
-        // iOS Safari 原生画中画接口
+        // iOS Safari 原生接口
         if (
             typeof video.webkitSetPresentationMode === "function"
         ) {
-            if (
-                video.webkitPresentationMode !== "picture-in-picture"
-            ) {
-                video.webkitSetPresentationMode(
-                    "picture-in-picture"
-                );
-            }
-            return;
+            video.webkitSetPresentationMode(
+                "picture-in-picture"
+            );
         }
         // 标准画中画接口
-        if (
+        else if (
             document.pictureInPictureEnabled &&
             typeof video.requestPictureInPicture === "function"
         ) {
-            video.requestPictureInPicture().catch(() => {
-                pipAttempting = false;
-            });
+            await video.requestPictureInPicture();
+        }
+        else {
+            button.textContent = "当前播放器不支持";
             return;
         }
-        pipAttempting = false;
+        setTimeout(() => {
+            if (isPiP(video)) {
+                button.textContent = "画中画已开启";
+            } else {
+                button.textContent = "开启失败，请重试";
+            }
+        }, 800);
     } catch(e) {
-        pipAttempting = false;
-    }
-}
-function preparePiP(){
-    const video = getPlayingVideo();
-    if (video) {
-        tryPiP(video);
+        button.textContent = "开启失败，请重试";
     }
 }
 // ==========================
-// 后台触发
+// 创建悬浮按钮
 // ==========================
-document.addEventListener("visibilitychange", function(){
-    if (document.visibilityState === "hidden") {
-        preparePiP();
-    } else {
-        pipAttempting = false;
+function createPiPButton(){
+    if (document.getElementById("qx-pip-button")) {
+        return;
     }
-});
-// Safari 窗口失焦
-window.addEventListener("blur", preparePiP);
-// 页面即将隐藏
-window.addEventListener("pagehide", preparePiP);
+    const button = document.createElement("button");
+    button.id = "qx-pip-button";
+    button.textContent = "开启画中画";
+    button.style.cssText = [
+        "position:fixed",
+        "right:15px",
+        "bottom:110px",
+        "z-index:2147483647",
+        "padding:11px 16px",
+        "border:0",
+        "border-radius:25px",
+        "background:rgba(20,20,20,0.85)",
+        "color:#fff",
+        "font-size:14px",
+        "font-weight:600",
+        "box-shadow:0 3px 10px rgba(0,0,0,0.35)",
+        "cursor:pointer",
+        "touch-action:manipulation"
+    ].join(";");
+    // 直接在用户点击事件中调用原生接口
+    button.addEventListener("click", function(event){
+        event.preventDefault();
+        const video = getPlayingVideo();
+        enterPiP(video, button);
+    });
+    document.body.appendChild(button);
+}
 // ==========================
-// 画中画状态监听
+// 监听画中画状态
 // ==========================
-function bindPiPEvents(video){
-    if (video.dataset.qxPipBound) return;
+function bindVideoEvents(video){
+    if (video.dataset.qxPipBound) {
+        return;
+    }
     video.dataset.qxPipBound = "true";
     video.addEventListener(
         "webkitpresentationmodechanged",
         function(){
-            if (
-                video.webkitPresentationMode === "inline"
-            ) {
-                pipAttempting = false;
+            const button = document.getElementById(
+                "qx-pip-button"
+            );
+            if (!button) return;
+            if (isPiP(video)) {
+                button.textContent = "画中画已开启";
+            } else {
+                button.textContent = "开启画中画";
+            }
+        }
+    );
+    video.addEventListener(
+        "enterpictureinpicture",
+        function(){
+            const button = document.getElementById(
+                "qx-pip-button"
+            );
+            if (button) {
+                button.textContent = "画中画已开启";
             }
         }
     );
     video.addEventListener(
         "leavepictureinpicture",
         function(){
-            pipAttempting = false;
+            const button = document.getElementById(
+                "qx-pip-button"
+            );
+            if (button) {
+                button.textContent = "开启画中画";
+            }
         }
     );
 }
 // ==========================
-// 动态视频监听
+// 初始化
 // ==========================
-function initializeVideos(){
+function initialize(){
     scanVideos();
     document.querySelectorAll("video").forEach(video => {
-        bindPiPEvents(video);
+        bindVideoEvents(video);
     });
+    createPiPButton();
 }
-initializeVideos();
+if (document.readyState === "loading") {
+    document.addEventListener(
+        "DOMContentLoaded",
+        initialize
+    );
+} else {
+    initialize();
+}
+// ==========================
+// 监听动态视频
+// ==========================
 new MutationObserver(() => {
-    initializeVideos();
+    scanVideos();
+    document.querySelectorAll("video").forEach(video => {
+        bindVideoEvents(video);
+    });
+    createPiPButton();
 }).observe(document.documentElement, {
     childList: true,
     subtree: true
