@@ -27,8 +27,6 @@ doc.querySelectorAll("script").forEach(el => {
 
 });
 
-// 删除已有广告节点
-
 const removeSelectors = [
 
     "a[href^='https://theporndude.com']",
@@ -59,8 +57,7 @@ const removeSelectors = [
 removeSelectors.forEach(sel => {
 
     try {
-        doc.querySelectorAll(sel)
-            .forEach(el => el.remove());
+        doc.querySelectorAll(sel).forEach(el => el.remove());
     } catch(e) {}
 
 });
@@ -77,6 +74,7 @@ const injectedScript = `
 (function(){
 
 'use strict';
+
 
 // ==========================
 // 动态广告清理
@@ -156,14 +154,13 @@ try{
 
 function scanVideos(){
 
-    document.querySelectorAll("video")
-        .forEach(video=>{
+    document.querySelectorAll("video").forEach(video=>{
 
-            video.setAttribute("playsinline","");
-            video.setAttribute("webkit-playsinline","");
-            video.playsInline = true;
+        video.setAttribute("playsinline","");
+        video.setAttribute("webkit-playsinline","");
+        video.playsInline = true;
 
-        });
+    });
 
 }
 
@@ -171,7 +168,7 @@ scanVideos();
 
 
 // ==========================
-// 后台画中画
+// 画中画触发
 // ==========================
 
 let pipAttempted = false;
@@ -189,8 +186,6 @@ function tryPiP(video){
 
     try{
 
-        // iOS WebKit 画中画
-
         if(
             typeof video.webkitSetPresentationMode === "function" &&
             video.webkitPresentationMode !== "picture-in-picture"
@@ -200,8 +195,6 @@ function tryPiP(video){
             return;
 
         }
-
-        // 标准画中画 API
 
         if(
             document.pictureInPictureEnabled &&
@@ -219,7 +212,7 @@ function tryPiP(video){
 
 
 // ==========================
-// 仅在页面真正进入后台时触发
+// 后台触发及延迟重试
 // ==========================
 
 function enterBackground(){
@@ -228,18 +221,53 @@ function enterBackground(){
 
     const videos = document.querySelectorAll("video");
 
+    let found = false;
+
     videos.forEach(video=>{
 
         if(!video.paused && !video.ended){
 
+            found = true;
             tryPiP(video);
-            pipAttempted = true;
 
         }
 
     });
 
+    if(!found) return;
+
+    pipAttempted = true;
+
+    // 延迟重试，增加触发机会
+
+    [100, 300, 600].forEach(delay=>{
+
+        setTimeout(()=>{
+
+            document.querySelectorAll("video").forEach(video=>{
+
+                if(
+                    !video.paused &&
+                    !video.ended &&
+                    video.webkitPresentationMode !== "picture-in-picture"
+                ){
+
+                    tryPiP(video);
+
+                }
+
+            });
+
+        },delay);
+
+    });
+
 }
+
+
+// ==========================
+// 后台事件监听
+// ==========================
 
 document.addEventListener("visibilitychange",function(){
 
@@ -252,6 +280,20 @@ document.addEventListener("visibilitychange",function(){
         pipAttempted = false;
 
     }
+
+});
+
+window.addEventListener("blur",enterBackground);
+
+window.addEventListener("pagehide",function(){
+
+    enterBackground();
+
+});
+
+document.addEventListener("freeze",function(){
+
+    enterBackground();
 
 });
 
@@ -295,5 +337,7 @@ body = body.replace(
 // ==========================
 
 $done({
+
     body: "<!DOCTYPE html>" + body
+
 });
