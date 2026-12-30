@@ -5,28 +5,28 @@ if (!html) {
     return;
 }
 
-// ==================================================
-// 第一部分：广告过滤（优先执行）
-// ==================================================
+// =====================================
+// 第一部分：去除广告（响应阶段）
+// =====================================
 
 const parser = new DOMParser();
 const doc = parser.parseFromString(html, "text/html");
 
-// 1. 删除广告脚本
-doc.querySelectorAll("script").forEach(el => {
-    const src = el.src || "";
-    const text = el.textContent || "";
+// 删除广告脚本
+doc.querySelectorAll("script").forEach(script => {
+    const src = script.src || "";
+    const content = script.textContent || "";
 
     if (
         src.includes("tsyndicate.com") ||
-        text.includes("TSOutstreamVideo") ||
-        text.includes("htmlAds")
+        content.includes("TSOutstreamVideo") ||
+        content.includes("htmlAds")
     ) {
-        el.remove();
+        script.remove();
     }
 });
 
-// 2. 删除页面广告元素
+// 删除广告元素
 const removeSelectors = [
     "a[href^='https://theporndude.com']",
     "a[href*='mycomic']",
@@ -44,385 +44,343 @@ const removeSelectors = [
     'div[x-show^="recommendItems"]~div[class]:has(a[rel^="sponsored"])'
 ];
 
-removeSelectors.forEach(sel => {
+removeSelectors.forEach(selector => {
     try {
-        doc.querySelectorAll(sel).forEach(el => el.remove());
-    } catch(e) {}
+        doc.querySelectorAll(selector).forEach(element => {
+            element.remove();
+        });
+    } catch (e) {}
 });
 
-// ==================================================
-// 第二部分：网页脚本
-// ==================================================
+// =====================================
+// 第二部分：注入页面脚本
+// =====================================
 
-const injectedScript = `
-<script>
-(function(){
-'use strict';
+const script = `
+(function() {
+    "use strict";
 
-// ==================================================
-// 1. 动态广告清理
-// ==================================================
+    // =================================
+    // 动态广告清理
+    // =================================
 
-const adSelectors = [
-    "a[href^='https://theporndude.com']",
-    "a[href*='mycomic']",
-    "a[href*='myavlive']",
-    "[href*='bit.ly']",
-    "[href*='bit.ly'][target=_blank]",
-    "a[href*='/vip']",
-    "div[style*='z-index: 1001']",
-    "ul.space-y-2.mb-4.ml-4.list-disc.text-nord14",
-    "div.space-y-5.mb-5",
-    "div.under_player",
-    "div[style='width: 300px; height: 250px;']",
-    "div:has(a[href*='go.myavlive.com'])",
-    ".relative:has(.under_player)"
-];
+    const adSelectors = [
+        "a[href^='https://theporndude.com']",
+        "a[href*='mycomic']",
+        "a[href*='myavlive']",
+        "[href*='bit.ly']",
+        "[href*='bit.ly'][target=_blank]",
+        "a[href*='/vip']",
+        "div[style*='z-index: 1001']",
+        "ul.space-y-2.mb-4.ml-4.list-disc.text-nord14",
+        "div.space-y-5.mb-5",
+        "div.under_player",
+        "div[style='width: 300px; height: 250px;']",
+        "div:has(a[href*='go.myavlive.com'])",
+        ".relative:has(.under_player)"
+    ];
 
-function cleanAds(){
-    adSelectors.forEach(selector => {
-        try {
-            document.querySelectorAll(selector)
-                .forEach(el => el.remove());
-        } catch(e) {}
+    function cleanAds() {
+        adSelectors.forEach(selector => {
+            try {
+                document.querySelectorAll(selector).forEach(element => {
+                    element.remove();
+                });
+            } catch (e) {}
+        });
+    }
+
+    cleanAds();
+
+    const adObserver = new MutationObserver(() => {
+        cleanAds();
     });
-}
 
-cleanAds();
-
-new MutationObserver(cleanAds).observe(
-    document.documentElement,
-    {
+    adObserver.observe(document.documentElement, {
         childList: true,
         subtree: true
-    }
-);
-
-// ==================================================
-// 2. 禁止广告弹窗
-// ==================================================
-
-try {
-    Object.defineProperty(window, "open", {
-        value: function() {
-            return null;
-        },
-        writable: false,
-        configurable: true
     });
-} catch(e) {
-    window.open = function() {
-        return null;
-    };
-}
 
-// ==================================================
-// 3. 视频内联播放
-// ==================================================
-
-function scanVideos(){
-    document.querySelectorAll("video").forEach(video => {
-        video.setAttribute("playsinline", "");
-        video.setAttribute("webkit-playsinline", "");
-        video.playsInline = true;
-    });
-}
-
-// ==================================================
-// 4. 获取正在播放的视频
-// ==================================================
-
-function getPlayingVideo(){
-    const videos = Array.from(
-        document.querySelectorAll("video")
-    );
-
-    return videos.find(video =>
-        !video.paused &&
-        !video.ended &&
-        video.readyState >= 2
-    );
-}
-
-// ==================================================
-// 5. 判断画中画状态
-// ==================================================
-
-function isPiP(video){
-    return (
-        video.webkitPresentationMode === "picture-in-picture" ||
-        document.pictureInPictureElement === video
-    );
-}
-
-// ==================================================
-// 6. 进入画中画（优化状态检测）
-// ==================================================
-
-async function enterPiP(video, button){
-
-    if (!video) {
-        button.textContent = "未找到视频";
-
-        setTimeout(() => {
-            button.textContent = "开启画中画";
-        }, 1800);
-
-        return;
-    }
-
-    if (video.paused || video.ended) {
-        button.textContent = "请先播放视频";
-
-        setTimeout(() => {
-            button.textContent = "开启画中画";
-        }, 1800);
-
-        return;
-    }
-
-    if (isPiP(video)) {
-        button.textContent = "画中画已开启";
-        return;
-    }
-
-    button.textContent = "正在开启...";
+    // =================================
+    // 禁止广告弹窗
+    // =================================
 
     try {
+        Object.defineProperty(window, "open", {
+            value: function() {
+                return null;
+            },
+            writable: false,
+            configurable: true
+        });
+    } catch (e) {
+        window.open = function() {
+            return null;
+        };
+    }
 
-        if (
-            typeof video.webkitSetPresentationMode === "function"
-        ) {
+    // =================================
+    // 视频相关设置
+    // =================================
 
-            video.webkitSetPresentationMode(
-                "picture-in-picture"
-            );
+    function getPlayingVideo() {
+        const videos = document.querySelectorAll("video");
 
-        } else if (
-            document.pictureInPictureEnabled &&
-            typeof video.requestPictureInPicture === "function"
-        ) {
-
-            await video.requestPictureInPicture();
-
-        } else {
-
-            button.textContent = "播放器不支持画中画";
-            return;
-        }
-
-        let attempts = 0;
-
-        const checkPiP = setInterval(function(){
-
-            attempts++;
-
-            if (isPiP(video)) {
-
-                clearInterval(checkPiP);
-                button.textContent = "画中画已开启";
-
-            } else if (attempts >= 15) {
-
-                clearInterval(checkPiP);
-                button.textContent = "开启失败，请重试";
+        for (const video of videos) {
+            if (
+                !video.paused &&
+                !video.ended &&
+                video.readyState >= 2
+            ) {
+                return video;
             }
-
-        }, 200);
-
-    } catch(e) {
-
-        button.textContent = "开启失败，请重试";
-    }
-}
-
-// ==================================================
-// 7. 创建画中画悬浮按钮
-// ==================================================
-
-function createPiPButton(){
-
-    if (document.getElementById("qx-pip-button")) return;
-
-    const button = document.createElement("button");
-
-    button.id = "qx-pip-button";
-    button.textContent = "开启画中画";
-
-    button.style.cssText = [
-        "position:fixed",
-        "right:15px",
-        "bottom:110px",
-        "z-index:2147483647",
-        "padding:11px 16px",
-        "border:0",
-        "border-radius:25px",
-        "background:rgba(20,20,20,0.85)",
-        "color:#fff",
-        "font-size:14px",
-        "font-weight:600",
-        "box-shadow:0 3px 10px rgba(0,0,0,0.35)",
-        "cursor:pointer",
-        "touch-action:manipulation"
-    ].join(";");
-
-    button.addEventListener("click", function(event){
-
-        event.preventDefault();
-
-        const video = getPlayingVideo();
-
-        enterPiP(video, button);
-    });
-
-    document.body.appendChild(button);
-}
-
-// ==================================================
-// 8. 画中画后台恢复
-// ==================================================
-
-function enablePiPRecovery(video){
-
-    if (video.dataset.qxRecovery) return;
-
-    video.dataset.qxRecovery = "true";
-
-    let wasPlaying = false;
-    let inPiP = false;
-    let recovering = false;
-
-    function updatePiP(){
-
-        inPiP = isPiP(video);
-
-        if (!inPiP) {
-            wasPlaying = false;
-            recovering = false;
         }
+
+        return document.querySelector("video");
     }
 
-    video.addEventListener(
-        "webkitpresentationmodechanged",
-        updatePiP
-    );
+    function isPiP(video) {
+        return (
+            video.webkitPresentationMode === "picture-in-picture" ||
+            document.pictureInPictureElement === video
+        );
+    }
 
-    video.addEventListener(
-        "enterpictureinpicture",
-        function(){
+    // =================================
+    // 画中画异常暂停恢复
+    // =================================
+
+    function enablePiPRecovery(video) {
+        if (video.dataset.qxRecovery) return;
+
+        video.dataset.qxRecovery = "true";
+
+        let wasPlaying = false;
+        let inPiP = false;
+        let recovering = false;
+
+        video.addEventListener(
+            "webkitpresentationmodechanged",
+            function() {
+                inPiP =
+                    video.webkitPresentationMode === "picture-in-picture";
+
+                if (!inPiP) {
+                    wasPlaying = false;
+                    recovering = false;
+                }
+            }
+        );
+
+        video.addEventListener("enterpictureinpicture", function() {
             inPiP = true;
-        }
-    );
+        });
 
-    video.addEventListener(
-        "leavepictureinpicture",
-        function(){
+        video.addEventListener("leavepictureinpicture", function() {
             inPiP = false;
             wasPlaying = false;
             recovering = false;
+        });
+
+        video.addEventListener("playing", function() {
+            wasPlaying = true;
+            recovering = false;
+        });
+
+        video.addEventListener("pause", function() {
+            if (
+                !inPiP ||
+                !wasPlaying ||
+                recovering ||
+                video.ended ||
+                video.error
+            ) {
+                return;
+            }
+
+            recovering = true;
+
+            setTimeout(function() {
+                if (
+                    inPiP &&
+                    video.paused &&
+                    !video.ended &&
+                    !video.error
+                ) {
+                    video.play()
+                        .then(function() {
+                            recovering = false;
+                        })
+                        .catch(function() {
+                            recovering = false;
+                        });
+                } else {
+                    recovering = false;
+                }
+            }, 300);
+        });
+    }
+
+    // =================================
+    // 画中画状态实时检测
+    // 不再使用 200ms 定时轮询
+    // =================================
+
+    let pipButton = null;
+
+    function updatePiPState(video) {
+        if (!pipButton) return;
+
+        if (isPiP(video)) {
+            pipButton.textContent = "画中画已开启";
+        } else {
+            pipButton.textContent = "开启画中画";
         }
-    );
+    }
 
-    video.addEventListener("playing", function(){
-        wasPlaying = true;
-        recovering = false;
-    });
+    function enterPiP() {
+        const video = getPlayingVideo();
 
-    video.addEventListener("pause", function(){
-
-        if (
-            !inPiP ||
-            !wasPlaying ||
-            recovering ||
-            video.ended ||
-            video.error
-        ) {
+        if (!video) {
+            if (pipButton) {
+                pipButton.textContent = "未找到视频";
+            }
             return;
         }
 
-        recovering = true;
+        enablePiPRecovery(video);
 
-        setTimeout(function(){
+        // 防止重复绑定事件
+        if (!video.dataset.qxPiPEvents) {
+            video.dataset.qxPiPEvents = "true";
 
+            video.addEventListener(
+                "webkitpresentationmodechanged",
+                function() {
+                    updatePiPState(video);
+                }
+            );
+
+            video.addEventListener(
+                "enterpictureinpicture",
+                function() {
+                    updatePiPState(video);
+                }
+            );
+
+            video.addEventListener(
+                "leavepictureinpicture",
+                function() {
+                    updatePiPState(video);
+                }
+            );
+        }
+
+        try {
             if (
-                inPiP &&
-                video.paused &&
-                !video.ended &&
-                !video.error
+                typeof video.webkitSetPresentationMode === "function"
             ) {
-
-                video.play().then(function(){
-                    recovering = false;
-                }).catch(function(){
-                    recovering = false;
+                video.webkitSetPresentationMode("picture-in-picture");
+            } else if (
+                typeof video.requestPictureInPicture === "function"
+            ) {
+                video.requestPictureInPicture().catch(function() {
+                    updatePiPState(video);
                 });
-
-            } else {
-
-                recovering = false;
             }
 
-        }, 300);
+            // 立即检查一次，后续由原生事件更新
+            updatePiPState(video);
+
+        } catch (e) {
+            if (pipButton) {
+                pipButton.textContent = "开启画中画";
+            }
+        }
+    }
+
+    // =================================
+    // 创建画中画按钮
+    // =================================
+
+    function createPiPButton() {
+        if (pipButton && document.contains(pipButton)) {
+            return;
+        }
+
+        pipButton = document.createElement("button");
+
+        pipButton.textContent = "开启画中画";
+
+        pipButton.style.cssText = [
+            "position:fixed",
+            "right:15px",
+            "bottom:110px",
+            "z-index:2147483647",
+            "padding:12px 16px",
+            "background:rgba(0,0,0,0.8)",
+            "color:#fff",
+            "border:none",
+            "border-radius:25px",
+            "font-size:14px",
+            "font-weight:bold",
+            "box-shadow:0 2px 8px rgba(0,0,0,0.3)"
+        ].join(";");
+
+        pipButton.addEventListener("click", function() {
+            enterPiP();
+        });
+
+        document.body.appendChild(pipButton);
+    }
+
+    // =================================
+    // 视频初始化
+    // =================================
+
+    function initialize() {
+        document.querySelectorAll("video").forEach(video => {
+            video.setAttribute("playsinline", "");
+            video.setAttribute("webkit-playsinline", "");
+
+            enablePiPRecovery(video);
+        });
+
+        createPiPButton();
+    }
+
+    if (document.readyState === "loading") {
+        document.addEventListener(
+            "DOMContentLoaded",
+            initialize,
+            { once: true }
+        );
+    } else {
+        initialize();
+    }
+
+    // 监听页面动态变化
+    const pageObserver = new MutationObserver(() => {
+        initialize();
     });
-}
 
-// ==================================================
-// 9. 视频初始化
-// ==================================================
-
-function initialize(){
-
-    scanVideos();
-
-    document.querySelectorAll("video").forEach(video => {
-        enablePiPRecovery(video);
+    pageObserver.observe(document.documentElement, {
+        childList: true,
+        subtree: true
     });
-
-    createPiPButton();
-}
-
-if (document.readyState === "loading") {
-
-    document.addEventListener(
-        "DOMContentLoaded",
-        initialize
-    );
-
-} else {
-
-    initialize();
-}
-
-// ==================================================
-// 10. 监听动态插入的视频
-// ==================================================
-
-new MutationObserver(() => {
-    initialize();
-}).observe(document.documentElement, {
-    childList: true,
-    subtree: true
-});
 
 })();
-</script>
 `;
 
-// ==================================================
-// 第三部分：注入网页
-// ==================================================
+// =====================================
+// 第三部分：输出页面
+// =====================================
 
-let body = doc.documentElement.outerHTML;
+const scriptElement = doc.createElement("script");
+scriptElement.textContent = script;
 
-body = body.replace(
-    /<head>/i,
-    "<head>" + injectedScript
-);
-
-// ==================================================
-// 第四部分：输出
-// ==================================================
+doc.body.appendChild(scriptElement);
 
 $done({
-    body: "<!DOCTYPE html>" + body
+    body: "<!DOCTYPE html>" + doc.documentElement.outerHTML
 });
