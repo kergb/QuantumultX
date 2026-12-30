@@ -1,7 +1,7 @@
 // ========================================
 // MissAV - Quantumult X
-// Script Response Body
-// Converted from original middleware
+// 最小改动转换版
+// 暂不加入 PiP
 // ========================================
 
 const html = $response.body;
@@ -12,64 +12,53 @@ if (!html) {
 }
 
 // ==========================
-// 检查 HTML 响应
+// 第一部分：保护 Cloudflare 验证页面
 // ==========================
 
-const headers = $response.headers || {};
-
-const contentType =
-    headers["Content-Type"] ||
-    headers["content-type"] ||
-    "";
-
 if (
-    contentType &&
-    !contentType.includes("text/html")
+    /cf-chl-|__cf_chl_|challenge-platform|cf-turnstile/i.test(html)
 ) {
     $done({});
     return;
 }
 
 // ==========================
-// 解析 HTML
+// 第二部分：删除指定广告脚本
 // ==========================
 
-const parser = new DOMParser();
+let body = html;
 
-const doc = parser.parseFromString(
-    html,
-    "text/html"
+body = body.replace(
+    /<script\b[^>]*>[\s\S]*?<\/script\s*>/gi,
+    function(match) {
+
+        const srcMatch = match.match(
+            /\bsrc\s*=\s*["']([^"']+)["']/i
+        );
+
+        const src = srcMatch ? srcMatch[1] : "";
+        const content = match;
+
+        if (
+            src.includes("tsyndicate.com") ||
+            content.includes("TSOutstreamVideo") ||
+            content.includes("htmlAds") ||
+            src.includes("upload.mrst.ccwu.cc")
+        ) {
+            return "";
+        }
+
+        return match;
+    }
 );
 
 // ==========================
-// 第一部分：删除广告脚本
+// 第三部分：原版广告过滤 CSS
 // ==========================
 
-doc.querySelectorAll("script").forEach(el => {
-
-    const src = el.src || "";
-    const text = el.textContent || "";
-
-    if (
-        src.includes("tsyndicate.com") ||
-        text.includes("TSOutstreamVideo") ||
-        text.includes("htmlAds") ||
-        src.includes("upload.mrst.ccwu.cc")
-    ) {
-        el.remove();
-    }
-
-});
-
-// ==========================
-// 第二部分：注入原版 CSS
-// ==========================
-
-const style = doc.createElement("style");
-
-style.textContent = `
-.lg\\:block,
-.lg\\:hidden,
+const css = String.raw`
+.lg\:block,
+.lg\:hidden,
 a[href*="//bit.ly/"],
 div[x-init*="#genki-counter'"] {
     display: none !important;
@@ -116,15 +105,11 @@ div.space-y-6.mb-6 {
 }
 `;
 
-(doc.head || doc.documentElement).appendChild(style);
-
 // ==========================
-// 第三部分：注入原版播放器处理逻辑
+// 第四部分：原版播放器暂停处理
 // ==========================
 
-const script = doc.createElement("script");
-
-script.textContent = `
+const js = String.raw`
 "use strict";
 
 (() => {
@@ -154,12 +139,38 @@ script.textContent = `
 })();
 `;
 
-(doc.head || doc.documentElement).appendChild(script);
+// ==========================
+// 第五部分：注入 CSS 和 JS
+// ==========================
+
+const styleTag = "<style>" + css + "</style>";
+const scriptTag = "<script>" + js + "</script>";
+
+if (/<\/head\s*>/i.test(body)) {
+
+    body = body.replace(
+        /<\/head\s*>/i,
+        styleTag + scriptTag + "</head>"
+    );
+
+} else if (/<body\b/i.test(body)) {
+
+    body = body.replace(
+        /<body\b/i,
+        styleTag + scriptTag + "<body"
+    );
+
+} else {
+
+    // 找不到标准 HTML 结构时不强行重构
+    $done({});
+    return;
+}
 
 // ==========================
-// 第四部分：返回修改后的网页
+// 第六部分：返回
 // ==========================
 
 $done({
-    body: "<!DOCTYPE HTML>" + doc.documentElement.outerHTML
+    body: body
 });
