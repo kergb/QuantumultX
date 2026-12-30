@@ -1,155 +1,258 @@
-const html = $response.body;
+// ==========================
+// 增强版画中画
+// ==========================
 
-if (!html) {
-    $done({});
-    return;
+let pipAttempted = false;
+let pipVideo = null;
+let pipButton = null;
+
+
+// ==========================
+// 获取正在播放的视频
+// ==========================
+
+function getPlayingVideo(){
+
+    const videos = [...document.querySelectorAll("video")];
+
+    // 优先选择正在播放的视频
+    let video = videos.find(v =>
+        !v.paused &&
+        !v.ended &&
+        v.readyState >= 2
+    );
+
+    if(video) return video;
+
+    // 没有正在播放的视频时，选择当前可见视频
+    video = videos.find(v =>
+        v.readyState >= 2 &&
+        v.videoWidth > 0 &&
+        v.videoHeight > 0
+    );
+
+    return video || null;
+
 }
 
-const parser = new DOMParser();
-const doc = parser.parseFromString(html, "text/html");
 
 // ==========================
-// 第一部分：响应阶段 DOMParser 删除广告
+// 画中画执行
 // ==========================
 
-doc.querySelectorAll("script").forEach(el => {
+async function tryPiP(video){
 
-    let src = el.src || "";
-    let text = el.textContent || "";
+    if(!video) return false;
 
-    if (
-        src.includes("tsyndicate.com") ||
-        text.includes("TSOutstreamVideo") ||
-        text.includes("htmlAds")
-    ) {
-        el.remove();
+    if(
+        video.ended ||
+        video.disablePictureInPicture
+    ){
+
+        return false;
+
     }
 
-});
+    try{
 
-const removeSelectors = [
+        // iOS Safari 原生画中画接口
+        if(
+            typeof video.webkitSetPresentationMode === "function"
+        ){
 
-    "a[href^='https://theporndude.com']",
-    "a[href*='mycomic']",
-    "a[href*='myavlive']",
-    "[href*='bit.ly']",
-    "[href*='bit.ly'][target=_blank]",
-    "a[href*='/vip']",
+            if(
+                video.webkitPresentationMode === "picture-in-picture"
+            ){
 
-    "div[style*='z-index: 1001']",
+                return true;
 
-    "ul.space-y-2.mb-4.ml-4.list-disc.text-nord14",
+            }
 
-    "div.space-y-5.mb-5",
+            video.webkitSetPresentationMode(
+                "picture-in-picture"
+            );
 
-    "div.under_player",
+            return true;
 
-    "div[style='width: 300px; height: 250px;']",
-
-    'div:has(a[href*="go.myavlive.com"])',
-
-    '.relative>div[x-init*="campaignId=under_player"]',
-
-    'div[x-show^="recommendItems"]~div[class]:has(a[rel^="sponsored"])'
-
-];
-
-removeSelectors.forEach(sel => {
-
-    try {
-        doc.querySelectorAll(sel).forEach(el => el.remove());
-    } catch(e) {}
-
-});
+        }
 
 
-// ==========================
-// 第二部分：注入网页 JS
-// ==========================
+        // 标准画中画接口
+        if(
+            document.pictureInPictureEnabled &&
+            typeof video.requestPictureInPicture === "function"
+        ){
 
-const injectedScript = `
+            if(
+                document.pictureInPictureElement === video
+            ){
 
-<script>
+                return true;
 
-(function(){
+            }
 
-'use strict';
+            await video.requestPictureInPicture();
 
+            return true;
 
-// ==========================
-// 动态广告清理
-// ==========================
+        }
 
-const adSelectors = [
+    }catch(e){
 
-    "a[href^='https://theporndude.com']",
-    "a[href*='mycomic']",
-    "a[href*='myavlive']",
-    "[href*='bit.ly']",
-    "[href*='bit.ly'][target=_blank]",
-    "a[href*='/vip']",
-    "div[style*='z-index: 1001']",
-    "ul.space-y-2.mb-4.ml-4.list-disc.text-nord14",
-    "div.space-y-5.mb-5",
-    "div.under_player",
-    "div[style='width: 300px; height: 250px;']",
-    "div:has(a[href*='go.myavlive.com'])",
-    ".relative:has(.under_player)"
+        console.log("PiP failed:",e);
 
-];
+    }
 
-function cleanAds(){
-
-    adSelectors.forEach(selector=>{
-
-        try{
-
-            document.querySelectorAll(selector)
-                .forEach(el=>el.remove());
-
-        }catch(e){}
-
-    });
-
-}
-
-cleanAds();
-
-new MutationObserver(()=>{
-
-    cleanAds();
-
-}).observe(document.documentElement,{
-
-    childList:true,
-    subtree:true
-
-});
-
-
-// ==========================
-// 禁止弹窗
-// ==========================
-
-try{
-
-    Object.defineProperty(window,"open",{
-
-        value:function(){},
-        writable:false,
-        configurable:true
-
-    });
-
-}catch(e){
-
-    window.open=function(){};
+    return false;
 
 }
 
 
 // ==========================
-// 视频内联播放设置
+// 悬浮画中画按钮
+// ==========================
+
+function createPiPButton(){
+
+    if(pipButton && pipButton.isConnected) return;
+
+    pipButton = document.createElement("button");
+
+    pipButton.textContent = "画中画";
+
+    pipButton.style.cssText = `
+
+        position:fixed;
+
+        right:15px;
+
+        bottom:100px;
+
+        z-index:2147483647;
+
+        padding:10px 15px;
+
+        border:0;
+
+        border-radius:25px;
+
+        background:rgba(0,0,0,.8);
+
+        color:#fff;
+
+        font-size:14px;
+
+        font-weight:bold;
+
+        box-shadow:0 2px 10px rgba(0,0,0,.3);
+
+    `;
+
+
+    // 必须由用户点击触发，提高 iOS 兼容性
+
+    pipButton.addEventListener("click",async function(e){
+
+        e.preventDefault();
+
+        e.stopPropagation();
+
+        const video = getPlayingVideo();
+
+        if(!video){
+
+            pipButton.textContent = "没有视频";
+
+            setTimeout(()=>{
+
+                pipButton.textContent = "画中画";
+
+            },1500);
+
+            return;
+
+        }
+
+        pipButton.textContent = "正在开启...";
+
+        const success = await tryPiP(video);
+
+        pipButton.textContent = success
+            ? "画中画已开启"
+            : "开启失败，请重试";
+
+        setTimeout(()=>{
+
+            if(pipButton){
+
+                pipButton.textContent = "画中画";
+
+            }
+
+        },2000);
+
+    });
+
+
+    document.body.appendChild(pipButton);
+
+}
+
+
+// ==========================
+// 后台自动尝试
+// ==========================
+
+function enterBackground(){
+
+    if(pipAttempted) return;
+
+    const video = getPlayingVideo();
+
+    if(!video) return;
+
+    pipVideo = video;
+
+    // 注意：iOS 可能限制非用户手势触发
+    // 这里仅作为兼容性尝试
+
+    tryPiP(video).then(success=>{
+
+        if(success){
+
+            pipAttempted = true;
+
+        }
+
+    });
+
+}
+
+
+// ==========================
+// 页面状态监听
+// ==========================
+
+document.addEventListener(
+    "visibilitychange",
+    function(){
+
+        if(document.visibilityState === "hidden"){
+
+            enterBackground();
+
+        }else{
+
+            pipAttempted = false;
+
+        }
+
+    }
+);
+
+
+// ==========================
+// 视频动态识别
 // ==========================
 
 function scanVideos(){
@@ -157,145 +260,43 @@ function scanVideos(){
     document.querySelectorAll("video").forEach(video=>{
 
         video.setAttribute("playsinline","");
+
         video.setAttribute("webkit-playsinline","");
+
         video.playsInline = true;
 
     });
 
 }
 
-scanVideos();
-
 
 // ==========================
-// 画中画触发
+// 初始化
 // ==========================
 
-let pipAttempted = false;
+function initPiP(){
 
-function tryPiP(video){
+    scanVideos();
 
-    if(
-        !video ||
-        video.paused ||
-        video.ended ||
-        video.disablePictureInPicture
-    ){
-        return;
-    }
-
-    try{
-
-        if(
-            typeof video.webkitSetPresentationMode === "function" &&
-            video.webkitPresentationMode !== "picture-in-picture"
-        ){
-
-            video.webkitSetPresentationMode("picture-in-picture");
-            return;
-
-        }
-
-        if(
-            document.pictureInPictureEnabled &&
-            typeof video.requestPictureInPicture === "function" &&
-            document.pictureInPictureElement !== video
-        ){
-
-            video.requestPictureInPicture().catch(()=>{});
-
-        }
-
-    }catch(e){}
+    createPiPButton();
 
 }
 
 
-// ==========================
-// 后台触发及延迟重试
-// ==========================
+// 等待页面 DOM 加载
 
-function enterBackground(){
+if(document.readyState === "loading"){
 
-    if(pipAttempted) return;
+    document.addEventListener(
+        "DOMContentLoaded",
+        initPiP
+    );
 
-    const videos = document.querySelectorAll("video");
+}else{
 
-    let found = false;
-
-    videos.forEach(video=>{
-
-        if(!video.paused && !video.ended){
-
-            found = true;
-            tryPiP(video);
-
-        }
-
-    });
-
-    if(!found) return;
-
-    pipAttempted = true;
-
-    // 延迟重试，增加触发机会
-
-    [100, 300, 600].forEach(delay=>{
-
-        setTimeout(()=>{
-
-            document.querySelectorAll("video").forEach(video=>{
-
-                if(
-                    !video.paused &&
-                    !video.ended &&
-                    video.webkitPresentationMode !== "picture-in-picture"
-                ){
-
-                    tryPiP(video);
-
-                }
-
-            });
-
-        },delay);
-
-    });
+    initPiP();
 
 }
-
-
-// ==========================
-// 后台事件监听
-// ==========================
-
-document.addEventListener("visibilitychange",function(){
-
-    if(document.visibilityState === "hidden"){
-
-        enterBackground();
-
-    }else{
-
-        pipAttempted = false;
-
-    }
-
-});
-
-window.addEventListener("blur",enterBackground);
-
-window.addEventListener("pagehide",function(){
-
-    enterBackground();
-
-});
-
-document.addEventListener("freeze",function(){
-
-    enterBackground();
-
-});
 
 
 // ==========================
@@ -306,38 +307,58 @@ new MutationObserver(()=>{
 
     scanVideos();
 
+    if(!pipButton || !pipButton.isConnected){
+
+        createPiPButton();
+
+    }
+
 }).observe(document.documentElement,{
 
     childList:true,
+
     subtree:true
 
 });
 
-})();
 
-</script>
+// ==========================
+// 视频播放状态监听
+// ==========================
 
-`;
+document.addEventListener("play",function(e){
+
+    if(e.target.tagName === "VIDEO"){
+
+        pipVideo = e.target;
+
+    }
+
+},true);
 
 
 // ==========================
-// 第三部分：注入 head
+// 画中画状态监听
 // ==========================
 
-let body = doc.documentElement.outerHTML;
+document.addEventListener(
+    "webkitpresentationmodechanged",
+    function(e){
 
-body = body.replace(
-    /<head>/i,
-    "<head>" + injectedScript
+        const video = e.target;
+
+        if(
+            video.webkitPresentationMode === "picture-in-picture"
+        ){
+
+            pipAttempted = true;
+
+        }else{
+
+            pipAttempted = false;
+
+        }
+
+    },
+    true
 );
-
-
-// ==========================
-// 第四部分：输出
-// ==========================
-
-$done({
-
-    body: "<!DOCTYPE html>" + body
-
-});
