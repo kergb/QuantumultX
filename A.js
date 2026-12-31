@@ -11,7 +11,6 @@ const doc = parser.parseFromString(html, "text/html");
 // ========================================
 // 第一部分：响应阶段广告清理
 // ========================================
-
 const removeSelectors = [
     "a[href^='https://theporndude.com']",
     "a[href*='mycomic']",
@@ -69,7 +68,6 @@ window.__QX_OPTIMIZED__ = true;
 // ========================================
 // 1. 广告清理
 // ========================================
-
 const adSelectors = [
     "a[href^='https://theporndude.com']",
     "a[href*='mycomic']",
@@ -202,7 +200,6 @@ async function enterPiP(video, button) {
         if (
             typeof video.webkitSetPresentationMode === "function"
         ) {
-
             video.webkitSetPresentationMode(
                 "picture-in-picture"
             );
@@ -222,7 +219,6 @@ async function enterPiP(video, button) {
         }
 
         setTimeout(() => {
-
             updateButton(
                 button,
                 isPiP(video)
@@ -249,14 +245,14 @@ function updateButton(button, text) {
 
     button.textContent = text;
 
-    if (text === "画中画") return;
+    if (text === "开启画中画") return;
 
     clearTimeout(button._qxTimer);
 
     button._qxTimer = setTimeout(() => {
 
         if (document.getElementById("qx-pip-button")) {
-            button.textContent = "画中画";
+            button.textContent = "开启画中画";
         }
 
     }, 1800);
@@ -274,9 +270,8 @@ function createPiPButton() {
     ) return;
 
     const button = document.createElement("button");
-
     button.id = "qx-pip-button";
-    button.textContent = "画中画";
+    button.textContent = "开启画中画";
 
     button.style.cssText = [
         "position:fixed",
@@ -310,7 +305,7 @@ function createPiPButton() {
 }
 
 // ========================================
-// 9. 画中画暂停恢复
+// 9. 画中画状态管理（修复版）
 // ========================================
 
 function enablePiPRecovery(video) {
@@ -319,86 +314,30 @@ function enablePiPRecovery(video) {
 
     video.dataset.qxRecovery = "true";
 
-    let inPiP = false;
-    let recovering = false;
-    let wasPlaying = false;
-
-    function resetRecovery() {
-        inPiP = false;
-        recovering = false;
-        wasPlaying = false;
-    }
+    // 不再自动恢复播放
+    // 避免画中画开启时出现播放停顿
+    // 避免用户手动暂停后被强制恢复
 
     video.addEventListener(
         "webkitpresentationmodechanged",
         () => {
-
-            inPiP =
-                video.webkitPresentationMode ===
-                "picture-in-picture";
-
-            if (!inPiP) {
-                resetRecovery();
-            }
-
+            // 仅跟踪画中画状态，不干预播放
         }
     );
 
     video.addEventListener(
         "enterpictureinpicture",
         () => {
-            inPiP = true;
+            // 进入画中画，不执行自动播放
         }
     );
 
     video.addEventListener(
         "leavepictureinpicture",
-        resetRecovery
+        () => {
+            // 退出画中画，不执行自动播放
+        }
     );
-
-    video.addEventListener("playing", () => {
-
-        wasPlaying = true;
-        recovering = false;
-
-    });
-
-    video.addEventListener("pause", () => {
-
-        if (
-            !inPiP ||
-            !wasPlaying ||
-            recovering ||
-            video.ended ||
-            video.error
-        ) return;
-
-        recovering = true;
-
-        setTimeout(() => {
-
-            if (
-                inPiP &&
-                video.paused &&
-                !video.ended &&
-                !video.error
-            ) {
-
-                video.play()
-                    .catch(() => {})
-                    .finally(() => {
-                        recovering = false;
-                    });
-
-            } else {
-
-                recovering = false;
-
-            }
-
-        }, 0);
-
-    });
 }
 
 // ========================================
