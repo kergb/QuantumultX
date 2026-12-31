@@ -249,14 +249,14 @@ function updateButton(button, text) {
 
     button.textContent = text;
 
-    if (text === "开启画中画") return;
+    if (text === "画中画") return;
 
     clearTimeout(button._qxTimer);
 
     button._qxTimer = setTimeout(() => {
 
         if (document.getElementById("qx-pip-button")) {
-            button.textContent = "开启画中画";
+            button.textContent = "画中画";
         }
 
     }, 1800);
