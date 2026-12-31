@@ -276,7 +276,7 @@ function createPiPButton() {
     const button = document.createElement("button");
 
     button.id = "qx-pip-button";
-    button.textContent = "开启画中画";
+    button.textContent = "画中画";
 
     button.style.cssText = [
         "position:fixed",
@@ -396,7 +396,7 @@ function enablePiPRecovery(video) {
 
             }
 
-        }, 500);
+        }, 5);
 
     });
 }
