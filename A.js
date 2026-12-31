@@ -396,7 +396,7 @@ function enablePiPRecovery(video) {
 
             }
 
-        }, 5);
+        }, 0);
 
     });
 }
